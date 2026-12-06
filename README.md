@@ -1,21 +1,35 @@
-# AutoBots — Automanager (ATVIV: atualização de segurança)
+# AutoBots — Automanager (ATVV: microsserviços)
 
 API REST do **Automanager**, sistema de gestão da AutoBots para lojas de
-manutenção veicular e venda de autopeças.
+manutenção veicular e venda de autopeças, e os **microsserviços** que entregam as
+informações das lojas aos sistemas dos grupos parceiros.
 
-**Atividade ATVIV** — Prof. Dr. Eng. Gerson Penha
+**Atividade ATVV** — Prof. Dr. Eng. Gerson Penha
 
-Continuação da ATVIII. Nesta etapa a API passou a exigir autenticação e autorização
-via JSON Web Token (JWT): o usuário faz login, recebe um token assinado e o envia no
-cabeçalho de cada requisição; cada perfil (administrador, gerente, vendedor e cliente)
-só executa o que a Tabela 1 do enunciado permite.
+Continuação da ATVIV. Nesta etapa cada informação pedida pelos diretores da Toyota e
+da Volkswagen virou uma API RESTful própria: cinco microsserviços Spring Boot, cada um
+com seu projeto, sua porta e seu container. Eles consultam o automanager por HTTP a cada
+requisição, repassando o token, e são protegidos por autenticação e autorização com JWT:
+o token do `POST /login` agora leva os perfis do usuário, e cada microsserviço confere a
+assinatura, a validade e o perfil antes de responder.
 
 | Funcionalidade pedida | Onde está |
 |---|---|
-| Autenticação via JSON Web Token (JWT) | [`POST /login`](#autenticação) |
-| Token enviado no cabeçalho das requisições | header `Authorization: Bearer <token>` |
-| Perfis Administrador, Gerente, Vendedor e Cliente | campo `perfis` em [`/usuario`](#usuário) |
-| Autorizações de cada perfil (Tabela 1) | [Perfis e autorizações](#perfis-e-autorizações) |
+| Lista de clientes por empresa, com informações completas | microsserviço [`clientes`](#clientes) |
+| Lista de funcionários por empresa, com informações completas | microsserviço [`funcionarios`](#funcionários) |
+| Serviços e mercadorias disponíveis para venda, com data de cadastro | microsserviço [`mercadorias-servicos`](#mercadorias-e-serviços-disponíveis) |
+| Serviços e peças vendidos por empresa em um período | microsserviço [`vendas`](#vendas-no-período) |
+| Veículos atendidos por empresa | microsserviço [`veiculos`](#veículos-atendidos) |
+| Cada API é um micro-serviço único | um projeto Spring Boot por API em `microservicos/`, um container cada |
+| APIs protegidas por autenticação e autorização com JWT | [Autenticação e autorização (JWT)](#autenticação-e-autorização-jwt) |
+
+```mermaid
+flowchart LR
+    parceiro["Sistema parceiro"] -->|"POST /login"| automanager["automanager :18080"]
+    parceiro -->|"GET + Bearer token"| ms["clientes :18081<br/>funcionarios :18082<br/>mercadorias-servicos :18083<br/>vendas :18084<br/>veiculos :18085"]
+    ms -->|"GET + mesmo token"| automanager
+    automanager --> banco[("PostgreSQL :5433")]
+```
 
 ---
 
@@ -28,6 +42,7 @@ só executa o que a Tabela 1 do enunciado permite.
 | Spring Data JPA / Hibernate | 5.6 |
 | Spring HATEOAS | 1.4.1 |
 | Spring Security | 5.6 |
+| Spring Web (`RestTemplate`, chamadas entre os serviços) | 5.3 |
 | JJWT (JSON Web Token) | 0.11.5 |
 | PostgreSQL | 16 |
 | Docker Compose | — |
@@ -37,56 +52,65 @@ só executa o que a Tabela 1 do enunciado permite.
 **Apenas o Docker Desktop** (ou Docker + Docker Compose no Linux).
 
 Java, Maven e IDE **não** são necessários para executar. A compilação e a
-execução acontecem dentro dos containers: o `Dockerfile` baixa o Maven, compila o
-projeto e gera a imagem final contendo apenas o JRE e o `.jar`.
+execução acontecem dentro dos containers: o `Dockerfile` de cada projeto (o do
+automanager, na raiz, e o de cada microsserviço, na pasta dele) baixa o Maven, compila
+o projeto e gera a imagem final contendo apenas o JRE e o `.jar`.
 
-As portas `18080` (API) e `5433` (PostgreSQL) precisam estar livres.
+As portas `18080` (automanager), `18081` a `18085` (microsserviços) e `5433`
+(PostgreSQL) precisam estar livres.
 
 ---
 
 ## Como executar
 
 ```bash
-git clone https://github.com/pedrodevroot/ATVIV.git
-cd ATVIV
+git clone https://github.com/pedrodevroot/ATVV.git
+cd ATVV
 docker compose up -d --build
 ```
 
-Nada para configurar: usuário, senha e nome do banco, e também o segredo do JWT, já
-estão no `docker-compose.yml`.
+Nada para configurar: usuário, senha e nome do banco, o segredo do JWT (o mesmo para
+o automanager e os microsserviços) e o endereço do automanager usado pelos
+microsserviços já estão no `docker-compose.yml`.
 
 | | Endereço |
 |---|---|
-| API | http://localhost:18080 |
+| API do automanager (login e cadastros) | http://localhost:18080 |
+| Microsserviço de clientes | http://localhost:18081 |
+| Microsserviço de funcionários | http://localhost:18082 |
+| Microsserviço de mercadorias e serviços | http://localhost:18083 |
+| Microsserviço de vendas | http://localhost:18084 |
+| Microsserviço de veículos | http://localhost:18085 |
 | PostgreSQL | localhost:5433 — base/usuário/senha: `autobots` |
 
-O comando sobe dois containers: o PostgreSQL e o microsserviço. Na primeira
-subida, os [dados de demonstração](#dados-de-demonstração) são cadastrados
-automaticamente.
+O comando sobe sete containers: o PostgreSQL, o automanager e os cinco
+microsserviços. Na primeira subida, os [dados de demonstração](#dados-de-demonstração)
+são cadastrados automaticamente.
 
-> **A ATVIII está rodando nesta máquina?** O banco desta atividade é separado, mas as
-> duas usam as mesmas portas. Antes do `up`, pare a ATVIII com `docker compose down`
-> na pasta dela.
+> **A ATVIV está rodando nesta máquina?** O banco desta atividade é separado, mas as
+> duas usam as portas `18080` e `5433`. Antes do `up`, pare a ATVIV com
+> `docker compose down` na pasta dela.
 
 ### Conferir se subiu
 
 ```bash
 docker compose ps
-curl -i http://localhost:18080/usuario/usuarios
+curl -i http://localhost:18081/empresa/1/clientes
 ```
 
-Sem token, a API responde `401`. Para entrar, faça o login com um usuário da
-[carga inicial](#dados-de-demonstração):
+Sem token, o microsserviço responde `401`. Para entrar, faça o login no automanager
+com um usuário da [carga inicial](#dados-de-demonstração):
 
 ```bash
 curl -i -X POST http://localhost:18080/login -H "Content-Type: application/json" -d '{ "nomeUsuario": "dompedroadmin", "senha": "123456" }'
 ```
 
-O token vem no header `Authorization` da resposta e no campo `token` do corpo. Com
-ele, a listagem responde `200`:
+O token vem no header `Authorization` da resposta e no campo `token` do corpo. O mesmo
+token vale no automanager e nos cinco microsserviços. Com ele, a lista de clientes
+responde `200`:
 
 ```bash
-curl http://localhost:18080/usuario/usuarios -H "Authorization: Bearer <token>"
+curl http://localhost:18081/empresa/1/clientes -H "Authorization: Bearer <token>"
 ```
 
 ### Parar
@@ -104,7 +128,9 @@ docker compose down -v     # para e apaga o banco
 ./mvnw test          # Windows: .\mvnw.cmd test
 ```
 
-São **897 testes automatizados**.
+São **897 testes automatizados**, todos do automanager. Os microsserviços não têm
+testes automatizados próprios; a conferência deles está nas tabelas de
+[Endpoints](#endpoints) e nos [casos de segurança](#casos-de-segurança).
 
 Os testes **não precisam de Docker nem de PostgreSQL** — os de integração usam
 banco H2 em memória. Precisam apenas de **Java 17** ou mais recente instalado; o
@@ -136,7 +162,8 @@ O comando compila uma cópia do código dentro do container e não toca na pasta
 
 ## Modelo de dados
 
-As classes seguem o diagrama da Figura 1 do enunciado.
+As classes seguem o diagrama da Figura 1 do enunciado da ATVIII. Os microsserviços não
+têm banco nem entidades: eles leem esses dados do automanager.
 
 | Entidade | O que representa | Ligações |
 |---|---|---|
@@ -145,7 +172,7 @@ As classes seguem o diagrama da Figura 1 do enunciado.
 | `Credencial` | Acesso ao sistema: `CredencialUsuarioSenha`, com a senha gravada em BCrypt e usada no login quando está ativa, ou `CredencialCodigoBarra` | usuário |
 | `Veiculo` | Carro de um usuário: tipo, modelo e placa | proprietário e vendas |
 | `Mercadoria` | Peça ou produto: validade, fabricação, quantidade e valor | empresa e fornecedor |
-| `Servico` | Trabalho oferecido pela oficina: nome, valor e descrição | empresa |
+| `Servico` | Trabalho oferecido pela oficina: nome, valor, descrição e data de cadastro | empresa |
 | `Venda` | Registro do que foi vendido a um cliente | cliente, funcionário, veículo (opcional), itens e serviços |
 | `ItemVenda` | Quantas unidades de uma mercadoria entraram em uma venda e por qual valor | venda e mercadoria |
 | `ItemServico` | Por qual valor um serviço entrou em uma venda | venda e serviço |
@@ -160,11 +187,15 @@ O perfil `FUNCIONARIO` da ATVIII foi dividido nos três perfis de funcionário d
 Tabela 1 (`ADMINISTRADOR`, `GERENTE` e `VENDEDOR`): o funcionário de uma venda é quem
 tem um deles.
 
-O diagrama abaixo é a Figura 1 do enunciado com dois acréscimos: `ItemVenda` e
+O diagrama abaixo é a Figura 1 do enunciado da ATVIII com dois acréscimos: `ItemVenda` e
 `ItemServico`. Com as listas diretas da Figura 1, a venda não registra quantas unidades
 de cada mercadoria foram vendidas nem por qual valor, informações necessárias para
 controlar o estoque e manter o histórico. As listas de mercadorias e serviços da Figura 1
 continuam disponíveis em `Venda.getMercadorias()` e `Venda.getServicos()`.
+
+Na ATVV, o `Servico` ganhou a data de cadastro (`cadastro`), que o enunciado pede na
+lista de serviços disponíveis para venda. Como a da mercadoria, ela é definida pelo
+servidor no cadastro e não é aceita na entrada.
 
 ```mermaid
 classDiagram
@@ -211,6 +242,7 @@ classDiagram
         String nome
         BigDecimal valor
         String descricao
+        Date cadastro
     }
     class Veiculo {
         Long id
@@ -260,9 +292,16 @@ classDiagram
 
 ## Autenticação e autorização (JWT)
 
-O usuário envia o nome e a senha para `POST /login`. A API confere a senha (BCrypt) e
-devolve um JWT assinado (HS512) que expira em 1 hora. Toda outra requisição envia
-`Authorization: Bearer <token>`. Não há sessão no servidor: o token carrega a identidade.
+O usuário envia o nome e a senha para `POST /login` do automanager. A API confere a senha
+(BCrypt) e devolve um JWT assinado (HS512) que expira em 1 hora e leva o nome do usuário e
+os perfis dele. Toda outra requisição, no automanager ou em qualquer microsserviço, envia
+`Authorization: Bearer <token>`. Não há sessão em nenhum serviço: o token carrega a
+identidade.
+
+Cada microsserviço confere o token sozinho, sem banco: valida a assinatura com o mesmo
+segredo do automanager (`jwt.secret`) e a expiração, e lê os perfis da reivindicação
+`perfis`. Depois, repassa o mesmo token ao automanager, que confere de novo o usuário e a
+credencial e aplica a Tabela 1 a cada registro.
 
 ### Como obter o token
 
@@ -281,10 +320,15 @@ curl -i -X POST http://localhost:18080/login -H "Content-Type: application/json"
 ```
 
 O mesmo token vem no header `Authorization` da resposta (`Authorization: Bearer ...`).
+A parte do meio do token (o payload, em Base64) traz os perfis:
+
+```json
+{ "sub": "dompedroadmin", "perfis": [ "ADMINISTRADOR" ], "iat": 1796590802, "exp": 1796594402 }
+```
 
 ### Perfis e autorizações
 
-A Tabela 1 do enunciado aplicada às rotas:
+A Tabela 1 do enunciado da ATVIV aplicada às rotas do automanager:
 
 | Recurso | Administrador | Gerente | Vendedor | Cliente |
 |---|---|---|---|---|
@@ -308,13 +352,25 @@ perfil só é gerenciado pelo administrador. O vendedor não cria, altera nem ex
 de usuário já cadastrado (só o administrador e o gerente); ele cadastra o cliente novo
 com a credencial no `POST /usuario/cadastro`. As listas mostram só o que o perfil pode ler.
 
+Nos microsserviços, o perfil é conferido pelo próprio microsserviço. Como cada API entrega
+a lista de **todos** os registros da empresa, cada uma só aceita os perfis para os quais a
+Tabela 1 libera a lista completa; os demais recebem `403`:
+
+| Microsserviço | Administrador | Gerente | Vendedor | Cliente |
+|---|---|---|---|---|
+| `clientes` | todos os clientes | todos os clientes | todos os clientes | — |
+| `funcionarios` | todos | — | — | — |
+| `mercadorias-servicos` | todas e todos | todas e todos | todas e todos | — |
+| `vendas` | todas | todas | — | — |
+| `veiculos` | todos | todos | — | — |
+
 ### Respostas 401 e 403
 
 | Situação | Status |
 |---|---|
 | Requisição sem token | `401` |
 | Token inválido ou expirado | `401` |
-| Credencial inativa | `401` |
+| Credencial inativa | `401` (nos microsserviços, repassado do automanager) |
 | Senha errada, ou usuário inexistente, no login | `401` |
 | Perfil sem permissão para a rota | `403` |
 | Usuário, dado ou venda fora do alcance do perfil | `403` |
@@ -333,11 +389,29 @@ com a credencial no `POST /usuario/cadastro`. As listas mostram só o que o perf
 | Perfis exigidos por rota | `@PreAuthorize` com `configuracao/Autorizacoes`, nos controllers |
 | Regras por usuário-alvo e por dono do recurso | `servicos/AutorizacaoServico` |
 | Respostas 401 e 403 em JSON | `excecoes/RespostaSeguranca`, `excecoes/ManipuladorDeExcecoes` |
+| Perfis dentro do token (ATVV) | `jwt/GeradorJwt`, `jwt/ProvedorJwt`, `adaptadores/UserDetailsImpl`, `servicos/AutenticacaoServico` |
+| Validação do token em cada microsserviço (mesmo segredo, sem banco) | `jwt/ProvedorJwt`, `filtros/Autorizador`, `configuracao/Seguranca` de cada microsserviço |
+| Perfis exigidos em cada microsserviço | `@PreAuthorize` com `configuracao/Autorizacoes`, no controle de cada microsserviço |
+| Repasse do token ao automanager | `comunicacao/ConectorAutomanager` de cada microsserviço |
+| Respostas 401, 403 e erros repassados, nos microsserviços | `excecoes/RespostaSeguranca`, `excecoes/ManipuladorDeExcecoes` de cada microsserviço |
 
 ### Escolhas em relação ao modelo de apoio
 
-O modelo de apoio do enunciado foi seguido na estrutura (filtro que lê o header,
-`UserDetailsService`, `@PreAuthorize`). Em alguns pontos esta API fez outra escolha:
+O modelo de apoio da ATVV ([`atvv-autobots-microservico-spring`](https://github.com/gerson-pn/atvv-autobots-microservico-spring))
+tem dois projetos Spring Boot: `sistema`, com o banco, e `api`, que consulta o `sistema`
+por HTTP com `RestTemplate`. Esta entrega segue a mesma ideia, com o automanager no papel
+do `sistema` e um projeto para cada API pedida:
+
+| Situação | Modelo de apoio | Esta entrega | Motivo |
+|---|---|---|---|
+| Projetos | `sistema` e `api` | automanager e cinco microsserviços em `microservicos/` | O enunciado pede um micro-serviço para cada API |
+| Chamada entre serviços | `RestTemplate.getForEntity` para `http://localhost:8080` | `RestTemplate.exchange` com o header `Authorization`; endereço do automanager por variável (`AUTOMANAGER_URL`) | O token precisa ser repassado; no Docker o automanager fica em `http://automanager:8080` |
+| Segurança | sem autenticação/autorização | JWT em todos os serviços, com os perfis no token | O enunciado exige autenticação e autorização com JWT |
+| Banco | H2 em cada projeto | só o automanager tem banco (PostgreSQL); os microsserviços leem dele a cada requisição | As informações são as do automanager, em tempo real |
+| Status do `GET` | `302 Found` | `200 OK` | Mesmo motivo da tabela [Escolhas de status no nível 2](#escolhas-de-status-no-nível-2) |
+| Spring Boot | 2.7.0 | 2.6.3 | Mesma versão do automanager |
+
+As escolhas da ATVIV em relação ao modelo de apoio dela continuam valendo no automanager:
 
 | Situação | Modelo de apoio | Esta API | Motivo |
 |---|---|---|---|
@@ -356,10 +430,10 @@ Cada nível inclui o anterior.
 
 | Nível | Significado | Como a API atende |
 |---|---|---|
-| **0** — Uso do protocolo HTTP | A comunicação acontece por HTTP | Toda a API é exposta por HTTP em `http://localhost:18080` |
-| **1** — URI única por recurso | Cada recurso tem o seu próprio endereço | `/usuario/{id}`, `/empresa/{id}`, `/veiculo/{id}`, `/venda/{id}` e as coleções `/usuario/{id}/veiculos`, `/empresa/{id}/vendas` |
-| **2** — Uso dos métodos e suas semânticas | O método HTTP diz a ação e o status diz o resultado | `GET` lê, `POST` cria, `PUT` atualiza, `DELETE` remove; respostas `200`, `201` + `Location`, `204`, `400`, `401`, `403`, `404` e `409` |
-| **3** — HATEOAS | A resposta traz os links para os próximos passos | Toda resposta com corpo traz links gerados pelo Spring HATEOAS |
+| **0** — Uso do protocolo HTTP | A comunicação acontece por HTTP | O automanager é exposto por HTTP em `http://localhost:18080` e os microsserviços em `18081` a `18085`; entre eles também é HTTP |
+| **1** — URI única por recurso | Cada recurso tem o seu próprio endereço | `/usuario/{id}`, `/empresa/{id}`, `/veiculo/{id}`, `/venda/{id}` e as coleções `/usuario/{id}/veiculos`, `/empresa/{id}/vendas`; nos microsserviços, `/empresa/{id}/clientes`, `/funcionarios`, `/mercadorias-servicos`, `/vendas` e `/veiculos` |
+| **2** — Uso dos métodos e suas semânticas | O método HTTP diz a ação e o status diz o resultado | `GET` lê, `POST` cria, `PUT` atualiza, `DELETE` remove; respostas `200`, `201` + `Location`, `204`, `400`, `401`, `403`, `404` e `409`; os microsserviços só leem (`GET`) e respondem `200`, `400`, `401`, `403`, `404` e `503` |
+| **3** — HATEOAS | A resposta traz os links para os próximos passos | Toda resposta com corpo do automanager traz links gerados pelo Spring HATEOAS. Os microsserviços respondem no nível 2: o enunciado da ATVV não pede HATEOAS, e os links do automanager apontam para endereços internos do Docker |
 
 ### Nível 3: HATEOAS
 
@@ -435,6 +509,10 @@ foi seguir a semântica do HTTP:
 | `GET` com sucesso | `302 Found` | `200 OK` | `302` indica redirecionamento para outro endereço, não sucesso |
 | Lista vazia | `404 Not Found` | `200 OK` com `[]` | A coleção existe; ela só não tem itens |
 | `DELETE` com sucesso | `200 OK`, id no corpo da requisição | `204 No Content`, id na URL | Não há conteúdo a devolver, e o recurso é identificado pela URI |
+| Automanager fora do ar, num microsserviço | — | `503 Service Unavailable` | O microsserviço está no ar, mas não consegue compor a resposta |
+
+Os microsserviços seguem as mesmas escolhas: o `GET` com sucesso responde `200`, e a
+lista vazia, `200` com `[]`.
 
 ---
 
@@ -448,7 +526,7 @@ Cadastrados automaticamente quando o banco está vazio:
 | Usuários | `1` vendedor, `2` fornecedor, `3` cliente, `4` administrador, `5` gerente, todos vinculados à empresa `1` |
 | Veículo | `1` — Corolla Cross, placa `ABC0000`, do cliente `3` |
 | Mercadoria | `1` — roda de liga leve, fornecida pelo usuário `2`, com 22 unidades em estoque |
-| Serviços | `1` troca de rodas, `2` alinhamento, `3` balanceamento |
+| Serviços | `1` troca de rodas, `2` alinhamento, `3` balanceamento, com a data de cadastro da carga |
 | Vendas | `1` e `2` — cliente `3`, vendedor `1`, veículo `1`, com 4 rodas cada |
 | Credenciais | `1` `dompedrovendedor`, `2` `dompedrocliente`, `3` `dompedroadmin`, `4` `dompedrogerente`, todas com a senha `123456`, gravada com BCrypt; o fornecedor não tem credencial |
 | Documentos | `1`, `2`, `3` — um para cada um dos usuários `1`, `2` e `3`, na mesma ordem |
@@ -471,11 +549,19 @@ Logins para testar cada perfil:
 
 ## Endpoints
 
-Base: `http://localhost:18080`
+| Serviço | Base |
+|---|---|
+| automanager | `http://localhost:18080` |
+| `clientes` | `http://localhost:18081` |
+| `funcionarios` | `http://localhost:18082` |
+| `mercadorias-servicos` | `http://localhost:18083` |
+| `vendas` | `http://localhost:18084` |
+| `veiculos` | `http://localhost:18085` |
 
-Todas as rotas, exceto `POST /login`, exigem `Authorization: Bearer <token>`. As
-tabelas desta seção usam o token do administrador (`dompedroadmin`); o comportamento
-dos outros perfis está em [Casos de segurança](#casos-de-segurança).
+Todas as rotas, exceto `POST /login`, exigem `Authorization: Bearer <token>`, com o
+token obtido no `POST /login` do automanager. As tabelas desta seção usam o token do
+administrador (`dompedroadmin`); o comportamento dos outros perfis está em
+[Casos de segurança](#casos-de-segurança).
 
 Em todo `POST` e `PUT` com corpo, o conteúdo é JSON
 (`Content-Type: application/json`).
@@ -483,6 +569,155 @@ Em todo `POST` e `PUT` com corpo, o conteúdo é JSON
 As tabelas abaixo podem ser executadas de cima para baixo em um banco recém-criado.
 Os `id` nas URLs valem para essa ordem. Cada `POST` devolve o `id` gerado no corpo
 da resposta e no header `Location` — em outra ordem, é esse valor que deve ser usado.
+As tabelas dos microsserviços vêm primeiro e só leem dados, então os resultados
+descritos nelas são os da carga inicial.
+
+### Clientes
+
+Microsserviço `clientes` — base `http://localhost:18081`. Consulta
+`GET /empresa/{id}/usuarios` do automanager e devolve quem tem o perfil `CLIENTE`, com o
+cadastro completo: dados pessoais, perfis, endereço, documentos, telefones, e-mails e
+credenciais (sem senha).
+
+| Método | URL | Corpo | Esperado |
+|---|---|---|---|
+| `GET` | `/empresa/1/clientes` | — | 200 |
+| `GET` | `/empresa/999/clientes` | — | 404 |
+
+Com a carga inicial, a lista traz o cliente `3` (trecho da resposta):
+
+```json
+[
+  {
+    "id": 3,
+    "nome": "Pedro Alcantara de Braganca e Bourbon",
+    "nomeSocial": "Dom pedro cliente",
+    "empresaId": 1,
+    "perfis": [ "CLIENTE" ],
+    "endereco": {
+      "id": 3, "estado": "Sao Paulo", "cidade": "Sao Jose dos Campos", "bairro": "Centro",
+      "rua": "Avenida Doutor Nelson D'Avila", "numero": "00", "codigoPostal": "12245070"
+    },
+    "documentos": [ { "id": 3, "tipo": "CPF", "numero": "12584698533" } ],
+    "telefones": [],
+    "emails": [ { "id": 3, "endereco": "c@c.com" } ],
+    "credenciais": [ { "id": 2, "tipo": "USUARIO_SENHA", "inativo": false, "nomeUsuario": "dompedrocliente" } ]
+  }
+]
+```
+
+### Funcionários
+
+Microsserviço `funcionarios` — base `http://localhost:18082`. Consulta
+`GET /empresa/{id}/usuarios` do automanager e devolve quem tem o perfil `ADMINISTRADOR`,
+`GERENTE` ou `VENDEDOR`, com o mesmo cadastro completo dos clientes.
+
+| Método | URL | Corpo | Esperado |
+|---|---|---|---|
+| `GET` | `/empresa/1/funcionarios` | — | 200 |
+| `GET` | `/empresa/999/funcionarios` | — | 404 |
+
+Com a carga inicial, a lista traz os usuários `1` (vendedor), `4` (administrador) e
+`5` (gerente). Só o administrador usa esta API, porque é o único perfil que a Tabela 1
+deixa ler todos os funcionários; os outros recebem `403`.
+
+### Mercadorias e serviços disponíveis
+
+Microsserviço `mercadorias-servicos` — base `http://localhost:18083`. Consulta
+`GET /empresa/{id}/mercadorias` e `GET /empresa/{id}/servicos` do automanager e devolve
+as duas listas com data de cadastro, nome, descrição e valor. Mercadoria sem estoque
+(`quantidade` zero) fica de fora, porque o automanager não a vende; todo serviço da
+empresa entra.
+
+| Método | URL | Corpo | Esperado |
+|---|---|---|---|
+| `GET` | `/empresa/1/mercadorias-servicos` | — | 200 |
+| `GET` | `/empresa/999/mercadorias-servicos` | — | 404 |
+
+Com a carga inicial (trecho da resposta):
+
+```json
+{
+  "mercadorias": [
+    {
+      "id": 1,
+      "nome": "Roda de liga leve modelo toyota etios",
+      "descricao": "Roda de liga leve original de fabrica da toyota para modelos do tipo hatch",
+      "cadastro": "2026-12-06T20:59:48.322+00:00",
+      "quantidade": 22,
+      "valor": 300.00
+    }
+  ],
+  "servicos": [
+    { "id": 1, "nome": "Troca de rodas", "descricao": "Troca das rodas do carro por novas", "cadastro": "2026-12-06T20:59:48.322+00:00", "valor": 50.00 },
+    { "id": 2, "nome": "Alinhamento de rodas", "descricao": "Alinhamento das rodas do carro", "cadastro": "2026-12-06T20:59:48.322+00:00", "valor": 50.00 },
+    { "id": 3, "nome": "Balanceamento de rodas", "descricao": "Balanceamento das rodas do carro", "cadastro": "2026-12-06T20:59:48.322+00:00", "valor": 30.00 }
+  ]
+}
+```
+
+### Vendas no período
+
+Microsserviço `vendas` — base `http://localhost:18084`. Consulta
+`GET /empresa/{id}/vendas` do automanager e devolve as vendas feitas entre `inicio` e
+`fim`, cada uma com as peças vendidas (`itens`), os serviços vendidos (`servicos`), a
+data (`cadastro`), o cliente, o funcionário, o veículo e o `valorTotal`.
+
+`inicio` e `fim` são obrigatórios, no formato `AAAA-MM-DD`, e os dois dias entram no
+período. A comparação usa a data UTC do `cadastro` da venda, a mesma que aparece na
+resposta.
+
+| Método | URL | Corpo | Esperado |
+|---|---|---|---|
+| `GET` | `/empresa/1/vendas?inicio=2000-01-01&fim=2099-12-31` | — | 200 |
+| `GET` | `/empresa/1/vendas?inicio=2000-01-01&fim=2000-12-31` | — | 200 |
+| `GET` | `/empresa/1/vendas` | — | 400 |
+| `GET` | `/empresa/1/vendas?inicio=2026-12-31&fim=2026-01-01` | — | 400 |
+| `GET` | `/empresa/1/vendas?inicio=2026-13-01&fim=2026-12-31` | — | 400 |
+| `GET` | `/empresa/999/vendas?inicio=2000-01-01&fim=2099-12-31` | — | 404 |
+
+A primeira linha traz as vendas `1` e `2` da carga inicial; a segunda, `[]` (nenhuma
+venda em 2000). Trecho da resposta da primeira linha:
+
+```json
+[
+  {
+    "id": 1,
+    "cadastro": "2026-12-06T20:59:48.322+00:00",
+    "identificacao": "1234698745",
+    "clienteId": 3,
+    "funcionarioId": 1,
+    "veiculoId": 1,
+    "valorTotal": 1300.00,
+    "itens": [
+      { "id": 1, "mercadoriaId": 1, "nome": "Roda de liga leve modelo toyota etios", "quantidade": 4, "valorUnitario": 300.00 }
+    ],
+    "servicos": [
+      { "id": 1, "nome": "Troca de rodas", "descricao": "Troca das rodas do carro por novas", "valor": 50.00 },
+      { "id": 2, "nome": "Alinhamento de rodas", "descricao": "Alinhamento das rodas do carro", "valor": 50.00 }
+    ]
+  }
+]
+```
+
+### Veículos atendidos
+
+Microsserviço `veiculos` — base `http://localhost:18085`. Consulta
+`GET /empresa/{id}/vendas` do automanager, separa os veículos que aparecem nas vendas da
+empresa (sem repetição) e busca cada um em `GET /veiculo/{id}`.
+
+| Método | URL | Corpo | Esperado |
+|---|---|---|---|
+| `GET` | `/empresa/1/veiculos` | — | 200 |
+| `GET` | `/empresa/999/veiculos` | — | 404 |
+
+Com a carga inicial:
+
+```json
+[
+  { "id": 1, "tipo": "SUV", "modelo": "Corolla Cross", "placa": "ABC0000", "proprietarioId": 3 }
+]
+```
 
 ### Autenticação
 
@@ -937,10 +1172,26 @@ Executados depois de todas as tabelas anteriores. "Cliente", "vendedor", "gerent
 | administrador | `POST` | `/usuario/cadastro` | `{ "nome": "Outro Admin", "perfis": [ "ADMINISTRADOR" ] }` | 201 |
 | administrador | `DELETE` | `/usuario/excluir/10` | — | 204 |
 | — | `POST` | `/login` | `{ "nomeUsuario": "dompedrofornecedor", "senha": "123456" }` | 401 |
+| — | `GET` | `localhost:18081/empresa/1/clientes` | — | 401 |
+| `Bearer abc` | `GET` | `localhost:18082/empresa/1/funcionarios` | — | 401 |
+| cliente | `GET` | `localhost:18081/empresa/1/clientes` | — | 403 |
+| cliente | `GET` | `localhost:18082/empresa/1/funcionarios` | — | 403 |
+| cliente | `GET` | `localhost:18083/empresa/1/mercadorias-servicos` | — | 403 |
+| cliente | `GET` | `localhost:18084/empresa/1/vendas?inicio=2000-01-01&fim=2099-12-31` | — | 403 |
+| cliente | `GET` | `localhost:18085/empresa/1/veiculos` | — | 403 |
+| vendedor | `GET` | `localhost:18082/empresa/1/funcionarios` | — | 403 |
+| vendedor | `GET` | `localhost:18084/empresa/1/vendas?inicio=2000-01-01&fim=2099-12-31` | — | 403 |
+| vendedor | `GET` | `localhost:18085/empresa/1/veiculos` | — | 403 |
+| gerente | `GET` | `localhost:18082/empresa/1/funcionarios` | — | 403 |
+| gerente | `GET` | `localhost:18084/empresa/1/vendas?inicio=2000-01-01&fim=2099-12-31` | — | 200 |
 
 Os `id` seguem a mesma regra das tabelas anteriores: a venda `6` é a criada pelo gerente
 (`OS-1003`), que o vendedor não pode ler, e o usuário `10` é o administrador criado na
-linha anterior. O último caso mostra que o fornecedor não faz login.
+linha anterior. O caso do fornecedor mostra que ele não faz login.
+
+As linhas com `localhost:1808x` são dos microsserviços. Cada API só atende os perfis que
+recebem a lista completa: o cliente é barrado nas cinco, o vendedor nas de funcionários,
+vendas e veículos, e o gerente na de funcionários.
 
 ### Respostas de erro
 
@@ -992,6 +1243,32 @@ Com token válido, mas de um perfil sem permissão, a resposta é `403`:
 }
 ```
 
+Os microsserviços respondem no mesmo formato. Quando o erro vem do automanager (`401`,
+`403` ou `404`), o microsserviço repassa o mesmo status e a mesma `mensagem`, com o
+`caminho` dele:
+
+```json
+{
+  "momento": "2026-12-06T18:00:07.3808137",
+  "status": 404,
+  "erro": "Not Found",
+  "mensagem": "Empresa de id 999 nao foi encontrado",
+  "caminho": "/empresa/999/clientes"
+}
+```
+
+Parâmetro ausente ou inválido responde `400`, e o automanager fora do ar, `503`:
+
+```json
+{
+  "momento": "2026-12-06T18:00:07.5378921",
+  "status": 400,
+  "erro": "Bad Request",
+  "mensagem": "O parametro inicio e obrigatorio",
+  "caminho": "/empresa/1/vendas"
+}
+```
+
 ### Validações e regras
 
 | Campo ou operação | Regra |
@@ -1011,7 +1288,8 @@ Com token válido, mas de um perfil sem permissão, a resposta é `403`:
 | Credencial de usuário já cadastrado | criar, alterar e excluir é só do administrador e do gerente; o vendedor só cadastra credencial junto do cliente novo |
 | `credencial.codigo` | obrigatório, positivo e único |
 | Login | só credencial de usuário e senha ativa; `inativo: true` bloqueia o login e invalida o token em uso; o login preenche `ultimoAcesso` |
-| Token | assinado com HS512 (`jwt.secret`, ao menos 64 caracteres) e válido por 1 hora (`jwt.expiration`) |
+| Token | assinado com HS512 (`jwt.secret`, ao menos 64 caracteres) e válido por 1 hora (`jwt.expiration`); leva os perfis do usuário na reivindicação `perfis` |
+| Token nos microsserviços | o mesmo do automanager, conferido com o mesmo `jwt.secret` (assinatura e expiração) e repassado ao automanager em cada consulta |
 | Rota inexistente sem token | 401 (a autenticação é verificada antes da rota) |
 | `veiculo.tipo` · `modelo` · `placa` | obrigatórios; placa única, no formato `ABC1234` ou `ABC1D23` |
 | `mercadoria.nome` · `fabricacao` · `quantidade` · `valor` | obrigatórios; fabricação não pode estar no futuro; quantidade e valor não podem ser negativos; quantidade de até 999999999 |
@@ -1037,24 +1315,24 @@ Com token válido, mas de um perfil sem permissão, a resposta é `403`:
 | `dataCadastro` · `cadastro` · `criacao` | definidos pelo servidor, não aceitos na entrada |
 | Listas nos corpos | `null` dentro de uma lista é recusado; a lista inteira como `null` vale como vazia, e no `PUT /venda/{id}` vale como não enviada |
 | Tipos e perfis | aceitos somente pelo nome, nunca por número |
+| `inicio` · `fim` (microsserviço de vendas) | obrigatórios, no formato `AAAA-MM-DD`; `inicio` não pode ser depois de `fim`; os dois dias entram no período, comparados com a data UTC do `cadastro` da venda |
+| Mercadoria disponível para venda (microsserviço de mercadorias e serviços) | `quantidade` maior que zero |
+| Veículo atendido (microsserviço de veículos) | aparece em pelo menos uma venda da empresa; cada veículo vem uma vez |
 
 ---
 
-## Alterações da ATVIV
+## Alterações da ATVV
 
 | O que mudou | Onde |
 |---|---|
-| Dependências de segurança e JWT | `pom.xml` |
-| Perfis da Tabela 1 no lugar de `FUNCIONARIO` | `PerfilUsuario`, `VendaServico`, `UsuarioServico` |
-| Senha gravada com BCrypt | `ConfiguracaoSenha`, `UsuarioServico`, `CredencialServico`, `CargaInicial` |
-| Geração e validação do token | `jwt` |
-| Login com token e link para o usuário | `AutenticacaoControle`, `AutenticacaoServico`, `LoginDto`, `TokenDto`, `AdicionadorLinkToken` |
-| Leitura do header `Authorization` | `filtros/Autorizador` |
-| Configuração do Spring Security | `configuracao/Seguranca` |
-| Autorização por perfil | `configuracao/Autorizacoes` e `@PreAuthorize` nos controllers |
-| Regras por usuário-alvo e por dono do recurso | `AutorizacaoServico` |
-| Respostas 401 e 403 em JSON | `RespostaSeguranca`, `ManipuladorDeExcecoes` |
-| Novos usuários de demonstração, um por perfil | `CargaInicial` |
-| Consultas de acesso | `CredencialRepositorio`, `UsuarioRepositorio`, `EmpresaRepositorio` |
-| Projeto Compose próprio, imagem `2.0` e variáveis do JWT | `docker-compose.yml` |
-| Testes de autenticação, autorização e integração de segurança | `src/test` |
+| Microsserviço da lista de clientes por empresa | `microservicos/clientes` |
+| Microsserviço da lista de funcionários por empresa | `microservicos/funcionarios` |
+| Microsserviço das mercadorias e serviços disponíveis para venda | `microservicos/mercadorias-servicos` |
+| Microsserviço dos serviços e peças vendidos em um período | `microservicos/vendas` |
+| Microsserviço dos veículos atendidos | `microservicos/veiculos` |
+| Em cada microsserviço: validação do JWT, perfis exigidos, consulta ao automanager e erros em JSON | `jwt`, `filtros`, `configuracao`, `comunicacao`, `excecoes` de cada projeto |
+| Data de cadastro do serviço | `Servico`, `ServicoDto`, `ServicoConversor`, `ServicoServico`, `CargaInicial` |
+| Perfis dentro do token | `GeradorJwt`, `ProvedorJwt`, `UserDetailsImpl`, `AutenticacaoServico` |
+| Teste do login ajustado à nova assinatura do token | `AutenticacaoServicoTest` |
+| Projeto Compose próprio, imagem `3.0` do automanager, os cinco microsserviços e o segredo do JWT compartilhado | `docker-compose.yml` |
+| Microsserviços fora do contexto de build do automanager | `.dockerignore` |

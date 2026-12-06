@@ -1,4 +1,8 @@
-name: autobots-atviv
+name: autobots-atvv
+
+# Segredo do JWT compartilhado: o automanager assina o token no POST /login e cada
+# microsservico confere a assinatura com o mesmo valor.
+x-segredo-jwt: &segredo-jwt autobots-automanager-atviv-docker-segredo-jwt-hs512-com-64-caracteres-ou-mais
 
 services:
 
@@ -22,17 +26,82 @@ services:
 
   automanager:
     build: .
-    image: autobots/automanager:2.0
+    image: autobots/automanager:3.0
     environment:
       DB_HOST: postgres
       DB_PORT: 5432
-      JWT_SECRET: autobots-automanager-atviv-docker-segredo-jwt-hs512-com-64-caracteres-ou-mais
+      JWT_SECRET: *segredo-jwt
       JWT_EXPIRATION: 3600000
     ports:
       - "18080:8080"
     depends_on:
       postgres:
         condition: service_healthy
+    networks:
+      - autobots-rede
+
+  clientes:
+    build: ./microservicos/clientes
+    image: autobots/clientes:1.0
+    environment:
+      AUTOMANAGER_URL: http://automanager:8080
+      JWT_SECRET: *segredo-jwt
+    ports:
+      - "18081:8081"
+    depends_on:
+      - automanager
+    networks:
+      - autobots-rede
+
+  funcionarios:
+    build: ./microservicos/funcionarios
+    image: autobots/funcionarios:1.0
+    environment:
+      AUTOMANAGER_URL: http://automanager:8080
+      JWT_SECRET: *segredo-jwt
+    ports:
+      - "18082:8082"
+    depends_on:
+      - automanager
+    networks:
+      - autobots-rede
+
+  mercadorias-servicos:
+    build: ./microservicos/mercadorias-servicos
+    image: autobots/mercadorias-servicos:1.0
+    environment:
+      AUTOMANAGER_URL: http://automanager:8080
+      JWT_SECRET: *segredo-jwt
+    ports:
+      - "18083:8083"
+    depends_on:
+      - automanager
+    networks:
+      - autobots-rede
+
+  vendas:
+    build: ./microservicos/vendas
+    image: autobots/vendas:1.0
+    environment:
+      AUTOMANAGER_URL: http://automanager:8080
+      JWT_SECRET: *segredo-jwt
+    ports:
+      - "18084:8084"
+    depends_on:
+      - automanager
+    networks:
+      - autobots-rede
+
+  veiculos:
+    build: ./microservicos/veiculos
+    image: autobots/veiculos:1.0
+    environment:
+      AUTOMANAGER_URL: http://automanager:8080
+      JWT_SECRET: *segredo-jwt
+    ports:
+      - "18085:8085"
+    depends_on:
+      - automanager
     networks:
       - autobots-rede
 

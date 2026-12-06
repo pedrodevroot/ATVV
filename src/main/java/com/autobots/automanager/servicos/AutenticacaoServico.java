@@ -1,6 +1,8 @@
 package com.autobots.automanager.servicos;
 
 import java.util.Calendar;
+import java.util.List;
+import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -11,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.autobots.automanager.adaptadores.UserDetailsImpl;
 import com.autobots.automanager.dtos.TokenDto;
+import com.autobots.automanager.enumeracoes.PerfilUsuario;
 import com.autobots.automanager.jwt.ProvedorJwt;
 import com.autobots.automanager.repositorios.CredencialRepositorio;
 
@@ -35,7 +38,9 @@ public class AutenticacaoServico {
             credencial.setUltimoAcesso(Calendar.getInstance().getTime());
             credencialRepositorio.save(credencial);
         });
-        String jwt = provedorJwt.proverJwt(usuario.getUsername());
+        List<String> perfis = usuario.getPerfis().stream().map(PerfilUsuario::name).sorted()
+                .collect(Collectors.toList());
+        String jwt = provedorJwt.proverJwt(usuario.getUsername(), perfis);
         TokenDto token = new TokenDto();
         token.setTipo(TIPO);
         token.setToken(jwt);

@@ -1,6 +1,7 @@
 package com.autobots.automanager.dtos;
 
 import java.math.BigDecimal;
+import java.util.Date;
 
 import org.springframework.hateoas.RepresentationModel;
 
@@ -13,5 +14,6 @@ public class ServicoDto extends RepresentationModel<ServicoDto> {
     private Long id;
     private String nome;
     private String descricao;
+    private Date cadastro;
     private BigDecimal valor;
 }

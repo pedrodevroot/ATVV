@@ -1,5 +1,6 @@
 package com.autobots.automanager.servicos;
 
+import java.util.Calendar;
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,6 +36,7 @@ public class ServicoServico {
     public Servico criar(long empresaId, Servico servico) {
         Empresa empresa = obterEmpresa(empresaId);
         servico.setId(null);
+        servico.setCadastro(Calendar.getInstance().getTime());
         Servico criado = repositorio.save(servico);
         empresa.getServicos().add(criado);
         empresaRepositorio.save(empresa);

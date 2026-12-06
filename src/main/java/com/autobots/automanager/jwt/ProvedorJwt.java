@@ -1,7 +1,9 @@
 package com.autobots.automanager.jwt;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Collection;
 import java.util.Date;
+import java.util.List;
 
 import javax.crypto.SecretKey;
 
@@ -26,7 +28,11 @@ public class ProvedorJwt {
     }
 
     public String proverJwt(String nomeUsuario) {
-        return new GeradorJwt(chave, duracao).gerarJwt(nomeUsuario);
+        return proverJwt(nomeUsuario, List.of());
+    }
+
+    public String proverJwt(String nomeUsuario, Collection<String> perfis) {
+        return new GeradorJwt(chave, duracao).gerarJwt(nomeUsuario, perfis);
     }
 
     public boolean validarJwt(String jwt) {

@@ -39,6 +39,10 @@ public class UserDetailsImpl implements UserDetails {
         return credencialId;
     }
 
+    public Set<PerfilUsuario> getPerfis() {
+        return perfis;
+    }
+
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
         List<SimpleGrantedAuthority> autoridades = perfis.stream()

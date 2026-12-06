@@ -109,9 +109,9 @@ public class CargaInicial implements ApplicationRunner {
         roda.setValor(new BigDecimal("300.00"));
         empresa.getMercadorias().add(roda);
 
-        Servico trocaRodas = servico("Troca de rodas", "Troca das rodas do carro por novas", "50.00");
-        Servico alinhamento = servico("Alinhamento de rodas", "Alinhamento das rodas do carro", "50.00");
-        Servico balanceamento = servico("Balanceamento de rodas", "Balanceamento das rodas do carro", "30.00");
+        Servico trocaRodas = servico("Troca de rodas", "Troca das rodas do carro por novas", "50.00", agora);
+        Servico alinhamento = servico("Alinhamento de rodas", "Alinhamento das rodas do carro", "50.00", agora);
+        Servico balanceamento = servico("Balanceamento de rodas", "Balanceamento das rodas do carro", "30.00", agora);
         empresa.getServicos().add(trocaRodas);
         empresa.getServicos().add(alinhamento);
         empresa.getServicos().add(balanceamento);
@@ -180,11 +180,12 @@ public class CargaInicial implements ApplicationRunner {
         return credencial;
     }
 
-    private Servico servico(String nome, String descricao, String valor) {
+    private Servico servico(String nome, String descricao, String valor, Date cadastro) {
         Servico servico = new Servico();
         servico.setNome(nome);
         servico.setDescricao(descricao);
         servico.setValor(new BigDecimal(valor));
+        servico.setCadastro(cadastro);
         return servico;
     }
 

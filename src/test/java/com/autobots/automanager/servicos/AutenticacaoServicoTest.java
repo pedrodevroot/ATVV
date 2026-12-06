@@ -5,12 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.Date;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -55,7 +57,7 @@ class AutenticacaoServicoTest {
         Date expiracao = new Date();
         when(gerenciador.authenticate(any(Authentication.class))).thenReturn(autenticacao);
         when(credencialRepositorio.findById(7L)).thenReturn(Optional.of(credencial));
-        when(provedorJwt.proverJwt("ana")).thenReturn("a.b.c");
+        when(provedorJwt.proverJwt("ana", List.of("CLIENTE"))).thenReturn("a.b.c");
         when(provedorJwt.obterExpiracao("a.b.c")).thenReturn(expiracao);
 
         TokenDto token = servico.autenticar("ana", "123456");
@@ -76,7 +78,7 @@ class AutenticacaoServicoTest {
                 .thenThrow(new BadCredentialsException("Bad credentials"));
 
         assertThrows(BadCredentialsException.class, () -> servico.autenticar("ana", "errada"));
-        verify(provedorJwt, never()).proverJwt(anyString());
+        verify(provedorJwt, never()).proverJwt(anyString(), anyCollection());
         verify(credencialRepositorio, never()).save(any());
     }
 }

@@ -34,6 +34,7 @@ public class ServicoConversor {
         dto.setId(servico.getId());
         dto.setNome(servico.getNome());
         dto.setDescricao(servico.getDescricao());
+        dto.setCadastro(servico.getCadastro());
         dto.setValor(servico.getValor());
         return dto;
     }
